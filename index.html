@@ -1,0 +1,73 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DST Service, votre boutique de chez vous</title>  
+<style>  
+:root{--vert:#0a3d1f;--or:#FFD700}*{margin:0;padding:0;box-sizing:border-box;font-family:Arial}body{background:#f6f7f8}  
+.slogan{background:var(--vert);color:var(--or);text-align:center;padding:8px;font-weight:800;font-size:13px}  
+.header{background:#fff;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:1000;box-shadow:0 2px 10px rgba(0,0,0,.1)}  
+.logo{font-weight:900;color:var(--vert);cursor:pointer}  
+.badge{background:var(--or);color:var(--vert);padding:8px 14px;border-radius:20px;font-weight:800;cursor:pointer;margin-left:6px}  
+.btn-share-site{background:#25D366;color:#fff;padding:8px 12px;border-radius:20px;font-weight:800;border:none;cursor:pointer;font-size:13px}  
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:20px;max-width:1000px;margin:auto}  
+@media(min-width:700px){.grid{grid-template-columns:1fr 1fr 1fr}}  
+.card{background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,.06)}  
+.card img{width:100%;height:150px;object-fit:cover}.card-body{padding:12px}.prix{color:var(--vert);font-weight:900}  
+.btn-add{width:100%;background:var(--vert);color:var(--or);border:2px solid var(--or);padding:9px;border-radius:20px;font-weight:800;cursor:pointer;margin-top:6px}  
+.btn-share{width:100%;background:#fff;color:#25D366;border:1.5px solid #25D366;padding:7px;border-radius:20px;font-weight:700;cursor:pointer;margin-top:6px;font-size:12px}  
+#panierBox{position:fixed;top:65px;right:10px;width:340px;max-width:95vw;background:#fff;border-radius:16px;box-shadow:0 15px 40px rgba(0,0,0,.25);padding:16px;z-index:9999;display:none;max-height:85vh;overflow:auto}  
+.form-dst{background:#fff;padding:22px;border-radius:16px;box-shadow:0 4px 20px rgba(0,0,0,.1);max-width:550px;margin:25px auto}  
+.btn-cmd{width:100%;background:#25D366;color:#fff;padding:15px;border:none;border-radius:10px;font-weight:900;font-size:17px;cursor:pointer;margin-top:12px}  
+.panier-mini{background:#e8f5e9;border:1px dashed var(--vert);border-radius:10px;padding:12px;margin:10px 0;font-size:13px}  
+.footer{background:var(--vert);color:#fff;padding:20px;text-align:center}  
+.input{width:100%;padding:12px;border:1px solid #ddd;border-radius:8px;margin:6px 0}  
+#adminPanel{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:10000;display:none;padding:15px;overflow:auto}.adminBox{background:#fff;max-width:600px;margin:20px auto;border-radius:16px;padding:20px}  
+</style></head><body>  
+<div class="slogan">🛒 DST Service, votre boutique de chez vous</div>  
+<div class="header">  
+<span id="logo" class="logo">DST Service</span>  
+<div>  
+<button class="btn-share-site" onclick="partagerSite()">↗️ Statut</button>  
+<span class="badge" onclick="togglePanier()">🛒 <span id="nb">0</span></span>  
+</div>  
+</div>  
+
+<div style="text-align:center;padding:15px;background:#fff;margin:10px;border-radius:12px;max-width:1000px;margin:10px auto">  
+<h3 style="color:var(--vert)">Partage ta boutique et gagne des clients!</h3>  
+<p style="font-size:13px;margin:8px 0">Clique pour partager sur ton statut WhatsApp</p>  
+<button class="btn-share-site" style="padding:12px 20px;font-size:15px" onclick="partagerSite()">📲 Partager sur mon Statut WhatsApp</button>  
+</div>  
+
+<div style="max-width:1000px;margin:auto;padding:15px"><h2 style="color:#0a3d1f;text-align:center">🛍️ Nos Produits</h2><div id="grid" class="grid"></div></div>  
+
+<div class="form-dst"><h2 style="color:#0a3d1f;text-align:center">📝 Finaliser ma commande</h2><div id="panierDansForm" class="panier-mini">🛒 Panier vide</div><label>Nom *</label><input id="fNom" placeholder="Moussa Diop"><label>Téléphone *</label><input id="fTel" placeholder="77 123 45 67"><label>Quartier *</label><input id="fAdresse" placeholder="Parcelles..."><label>Paiement</label><select id="fPaiement"><option>💵 Paiement à la livraison</option><option>🔵 Wave 70 481 83 54</option><option>🟠 Orange Money</option></select><label>Message</label><textarea id="fMsg" rows="2"></textarea><button class="btn-cmd" onclick="envoyerCommandeSync()">📲 Envoyer sur WhatsApp</button></div>  
+
+<div class="footer">  
+<p>✅ Livraison rapide partout au Sénégal | ✅ Paiement à la livraison</p>  
+<p style="margin:10px 0"><button onclick="partagerSite()" style="background:var(--or);color:var(--vert);padding:10px 18px;border:none;border-radius:20px;font-weight:900;cursor:pointer">↗️ Partager la boutique sur mon statut</button></p>  
+<p>WhatsApp: <b>+221 70 481 83 54</b> - DST Service, votre boutique de chez vous</p>  
+</div>  
+
+<div id="panierBox"><h3>🛒 Panier</h3><div id="contenu"></div><input id="quartierMini" class="input" placeholder="Quartier"><div style="font-weight:900;text-align:right;margin:10px 0">Total: <span id="total">0</span> FCFA</div><button onclick="scrollToForm()" style="width:100%;background:#0a3d1f;color:#FFD700;padding:12px;border:none;border-radius:8px;font-weight:900">👇 Finaliser</button><button onclick="togglePanier()" style="width:100%;margin-top:8px;padding:8px;background:#eee;border:none;border-radius:8px">Fermer</button></div>  
+<div id="adminPanel"><div class="adminBox"><h2 style="text-align:center;color:#0a3d1f">⚙️ ADMIN</h2><div id="loginDiv"><input id="pwd" type="password" class="input" placeholder="DST2026"><button onclick="login()" style="width:100%;padding:12px;background:#0a3d1f;color:#FFD700;border:none;border-radius:8px;font-weight:900">Entrer</button></div><div id="adminContent" style="display:none"><input id="pNom" class="input" placeholder="Nom"><input id="pPrix" type="number" class="input" placeholder="Prix"><input id="pOld" type="number" class="input" placeholder="Ancien prix"><input id="pImg" class="input" placeholder="Lien image"><button onclick="saveProduct()" style="width:100%;padding:12px;background:#0a3d1f;color:#fff;border:none;border-radius:8px;font-weight:900">💾 Publier</button><div id="adminList"></div><button onclick="closeAdmin()" style="width:100%;margin-top:15px;padding:10px;background:#eee;border:none;border-radius:8px">Fermer</button></div></div></div>  
+
+<script>  
+function partagerSite(){  
+const url=window.location.href;  
+const msg=`🛒 *DST Service, votre boutique de chez vous* 🛍️%0A%0A✅ Qualité • Prix justes • Satisfaction%0A✅ Livraison à Dakar ✅ Paiement à la livraison🛍️ Découvre tous nos produits ici 👇%0A${url}%0A%0A📞 Contact: +221 70 481 83 54`;  
+window.open(`https://wa.me/?text=${msg}`,'_blank');  
+}  
+function partagerProduit(i){  
+const p=produits[i];const url=window.location.href;  
+const msg=`🔥 *${p.nom}* chez DST Service💰 Prix: ${p.prix.toLocaleString()} FCFA ${p.old?`(au lieu de ${p.old.toLocaleString()} FCFA)`:""}🛒 DST Service, votre boutique de chez vous👉 Commande ici: ${url}  WhatsApp: +221 70 481 83 54`;  
+window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`,'_blank');  
+}  
+const defaultProducts=[{nom:"iPhone 15 128Go Neuf",prix:495000,old:550000,img:"https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=400"},{nom:"Samsung Galaxy A55 5G",prix:325000,old:360000,img:"https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?w=400"},{nom:"Redmi Note 13 Pro 256Go",prix:185000,old:210000,img:"https://images.unsplash.com/photo-1598327105666-5b89351aff97?w=400"},{nom:"AirPods Pro",prix:45000,old:60000,img:"https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?w=400"},{nom:"Montre Connectée",prix:35000,old:50000,img:"https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=400"},{nom:"Nike Air Force",prix:28000,old:35000,img:"https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400"}];  
+let produits=JSON.parse(localStorage.getItem('dst_final_officiel')||'null')||defaultProducts;let panier=[];let editIndex=-1;let clicks=0;  
+function render(){let g=document.getElementById('grid');g.innerHTML='';produits.forEach((p,i)=>{g.innerHTML+=`<div class="card"><img src="${p.img}"><div class="card-body"><h4 style="font-size:13px">${p.nom}</h4>${p.old?`<div style="color:#999;text-decoration:line-through;font-size:12px">${p.old.toLocaleString()} FCFA</div>`:''}<div class="prix">${p.prix.toLocaleString()} FCFA</div><button class="btn-add" onclick="add(${i})">🛒 Ajouter</button><button class="btn-share" onclick="partagerProduit(${i})">↗️ Partager</button></div></div>`;});localStorage.setItem('dst_final_officiel',JSON.stringify(produits));renderAdminList();maj();}  
+function add(i){panier.push(produits[i]);maj();}function maj(){document.getElementById('nb').innerText=panier.length;let t=0,h='',h2='';panier.forEach((p,idx)=>{t+=p.prix;h+=`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee;font-size:13px">${p.nom}<span onclick="panier.splice(${idx},1);maj()" style="color:red;cursor:pointer">❌</span></div>`;h2+=`• ${p.nom}<br>`;});document.getElementById('contenu').innerHTML=h||'Vide';document.getElementById('total').innerText=t.toLocaleString();let box=document.getElementById('panierDansForm');box.innerHTML=panier.length>0?`<b>🛒 Panier (${panier.length}):</b><br>${h2}<b>Total: ${t.toLocaleString()} FCFA</b>`:'🛒 Panier vide';}  
+function togglePanier(){let b=document.getElementById('panierBox');b.style.display=b.style.display==='block'?'none':'block';}function scrollToForm(){togglePanier();document.querySelector('.form-dst').scrollIntoView({behavior:'smooth'});}  
+function envoyerCommandeSync(){let nom=fNom.value.trim(),tel=fTel.value.trim(),adresse=fAdresse.value.trim()||quartierMini.value.trim(),paiement=fPaiement.value,msg=fMsg.value.trim();if(!nom||!tel||!adresse){alert('Remplis Nom/Tel/Adresse');return;}if(panier.length===0){alert('Ajoute un produit');return;}let total=0,liste='';panier.forEach(p=>{total+=p.prix;liste+=`• ${p.nom} - ${p.prix.toLocaleString()} FCFA%0A`;});let text=`*DST Service, votre boutique de chez vous*%0A%0A👤 ${nom}%0A📞 ${tel}%0A📍 ${adresse}%0A%0A${liste}%0A*TOTAL: ${total.toLocaleString()} FCFA*%0A💵 ${paiement}%0A💬 ${msg}`;window.open(`https://wa.me/221704818354?text=${text}`,'_blank');}  
+logo.addEventListener('click',()=>{clicks++;if(clicks>=5){adminPanel.style.display='block';clicks=0;}setTimeout(()=>clicks=0,2000);});  
+function login(){if(pwd.value==='DST2026'){loginDiv.style.display='none';adminContent.style.display='block';}else alert('Faux');}function closeAdmin(){adminPanel.style.display='none';}  
+function saveProduct(){let nom=pNom.value.trim(),prix=parseInt(pPrix.value),old=parseInt(pOld.value)||0,img=pImg.value.trim()||'https://images.unsplash.com/photo-1592899677977-9c10ca588bbd?w=400';if(!nom||!prix)return alert('Nom+prix');let o={nom,prix,old,img};if(editIndex>=0){produits[editIndex]=o;editIndex=-1;}else produits.unshift(o);pNom.value='';pPrix.value='';pOld.value='';pImg.value='';render();}  
+function renderAdminList(){let l=adminList;l.innerHTML='';produits.forEach((p,i)=>{l.innerHTML+=`<div style="display:flex;justify-content:space-between;padding:8px;border-bottom:1px solid #eee"><span style="font-size:12px">${p.nom}</span><span><button onclick="editP(${i})" style="background:#0086ff;color:#fff;border:none;padding:4px 6px;border-radius:4px">✏️</button><button onclick="delP(${i})" style="background:red;color:#fff;border:none;padding:4px 6px;border-radius:4px">🗑️</button></span></div>`});}  
+function delP(i){if(confirm('Supprimer?')){produits.splice(i,1);render();}}function editP(i){let p=produits[i];pNom.value=p.nom;pPrix.value=p.prix;pOld.value=p.old;pImg.value=p.img;editIndex=i;}render();  
+</script></body></html>
