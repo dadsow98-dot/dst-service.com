@@ -1,0 +1,327 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS", };
+const MAIN_ADMIN_ID = "11ff8753-536f-40c2-bb05-9cb3a9b9adf4";
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
+  try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+      return json({ error: "Secrets Supabase manquants dans la fonction Edge." }, 500);
+    }
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    if (!token) return json({ error: "Connexion administrateur requise." }, 401);
+    const authClient = createClient(supabaseUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false }, });
+    const { data: authData, error: authError } = await authClient.auth.getUser(token);
+    const caller = authData?.user;
+    if (authError || !caller) return json({ error: "Session invalide. Reconnectez-vous." }, 401);
+    const isMainAdmin = caller.id === MAIN_ADMIN_ID;
+    const isSecondaryAdmin = caller.app_metadata?.dst_service_admin === true;
+    if (!isMainAdmin && !isSecondaryAdmin) {
+      return json({ error: "Accès réservé aux administrateurs DST Service." }, 403);
+    }
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false }, });
+    const body = await req.json().catch(() => ({}));
+    const action = String(body?.action || "");
+    if (action === "overview") {
+      const [storesResult, productsResult, pendingResult, activeResult] = await Promise.all([ admin.from("stores").select("id,name,slug,owner_id,subscription_status,created_at").order("created_at", { ascending: false }),
+        admin.from("products").select("id", { count: "exact", head: true }), admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "pending"),
+        admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "active"), ]);
+      if (storesResult.error) throw storesResult.error;
+      if (productsResult.error) throw productsResult.error;
+      if (pendingResult.error) throw pendingResult.error;
+      if (activeResult.error) throw activeResult.error;
+      return json({
+        stats: {
+          stores: storesResult.data?.length || 0, products: productsResult.count || 0,
+          pending: pendingResult.count || 0, active: activeResult.count || 0,
+        }, stores: storesResult.data || [],
+      });
+    }
+    if (action === "visitor_stats") {
+      const now = new Date();
+      const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
+      const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      const [totalResult, todayResult, weekResult, monthResult, rowsResult] = await Promise.all([ admin.from("page_views").select("id", { count: "exact", head: true }),
+        admin.from("page_views").select("id", { count: "exact", head: true }).gte("created_at", todayStart), admin.from("page_views").select("id", { count: "exact", head: true }).gte("created_at", sevenDaysAgo),
+        admin.from("page_views").select("id", { count: "exact", head: true }).gte("created_at", thirtyDaysAgo), admin.from("page_views").select("page_type,store_id,product_id,visitor_id,created_at")
+          .gte("created_at", thirtyDaysAgo).order("created_at", { ascending: false }).limit(10000), ]);
+      for (const result of [totalResult, todayResult, weekResult, monthResult, rowsResult]) {
+        if (result.error) throw result.error;
+      }
+      const rows = rowsResult.data || [];
+      const uniqueVisitors = new Set(rows.map((row: any) => row.visitor_id).filter(Boolean));
+      const storeCounts = new Map<string, number>();
+      const productCounts = new Map<string, number>();
+      let home30 = 0;
+      for (const row of rows) {
+        if (row.page_type === "home") home30++;
+        if (row.page_type === "store" && row.store_id) {
+          storeCounts.set(row.store_id, (storeCounts.get(row.store_id) || 0) + 1);
+        }
+        if (row.page_type === "product" && row.product_id) {
+          productCounts.set(row.product_id, (productCounts.get(row.product_id) || 0) + 1);
+        }
+      }
+      const topStoreIds = [...storeCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const topProductIds = [...productCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+      const [storeNamesResult, productNamesResult] = await Promise.all([ topStoreIds.length ? admin.from("stores").select("id,name").in("id", topStoreIds.map(([id]) => id)) : Promise.resolve({ data: [], error: null }),
+        topProductIds.length ? admin.from("products").select("id,name").in("id", topProductIds.map(([id]) => id)) : Promise.resolve({ data: [], error: null }), ]);
+      if (storeNamesResult.error) throw storeNamesResult.error;
+      if (productNamesResult.error) throw productNamesResult.error;
+      const storeNames = new Map((storeNamesResult.data || []).map((row: any) => [row.id, row.name]));
+      const productNames = new Map((productNamesResult.data || []).map((row: any) => [row.id, row.name]));
+      return json({
+        stats: {
+          total: totalResult.count || 0, today: todayResult.count || 0,
+          last7: weekResult.count || 0, last30: monthResult.count || 0,
+          unique30: uniqueVisitors.size, home30,
+        }, top_stores: topStoreIds.map(([id, views]) => ({ id, name: storeNames.get(id) || "Boutique supprimée", views })),
+        top_products: topProductIds.map(([id, views]) => ({ id, name: productNames.get(id) || "Produit supprimé", views })), sample_limited: rows.length >= 10000,
+      });
+    }
+    if (action === "list_vendors") {
+      const { data: stores, error: storesError } = await admin
+        .from("stores")
+        .select("id,name,slug,owner_id,subscription_status,business_type,created_at")
+        .order("created_at", { ascending: false });
+      if (storesError) throw storesError;
+      const vendorStores = (stores || []).filter((store: any) => store.id !== "93251e9a-7ae6-404e-9edd-45bf4b20df84" && store.owner_id !== MAIN_ADMIN_ID
+      );
+      const ownerIds = [...new Set(vendorStores.map((store: any) => store.owner_id).filter(Boolean))];
+      const userResults = await Promise.all(ownerIds.map((id: string) => admin.auth.admin.getUserById(id)));
+      const usersById = new Map<string, any>();
+      for (const result of userResults) {
+        if (result.error) throw result.error;
+        if (result.data?.user) usersById.set(result.data.user.id, result.data.user);
+      }
+      const storeIds = vendorStores.map((store: any) => store.id);
+      let subscriptions: any[] = [];
+      if (storeIds.length) {
+        const { data, error } = await admin.from("subscriptions")
+          .select("id,user_id,store_id,status,expires_at,end_date,created_at")
+          .in("store_id", storeIds).order("created_at", { ascending: false });
+        if (error) throw error;
+        subscriptions = data || [];
+      }
+      const latestByStore = new Map<string, any>();
+      for (const sub of subscriptions) if (sub.store_id && !latestByStore.has(sub.store_id)) latestByStore.set(sub.store_id, sub);
+      return json({ vendors: vendorStores.map((store: any) => {
+        const authUser = usersById.get(store.owner_id);
+        return { ...store, email: authUser?.email || "", phone: authUser?.phone || "", suspended: Boolean(authUser?.banned_until && new Date(authUser.banned_until).getTime() > Date.now()) || authUser?.app_metadata?.dst_service_suspended === true,
+          subscription: latestByStore.get(store.id) || null };
+      }) });
+    }
+    if (action === "set_vendor_subscription") {
+      const storeId = String(body?.store_id || "").trim();
+      const mode = String(body?.mode || "");
+      if (!storeId || !["activate", "deactivate"].includes(mode)) return json({ error: "Action d’abonnement invalide." }, 400);
+      if (storeId === "93251e9a-7ae6-404e-9edd-45bf4b20df84") return json({ error: "La boutique principale DST Service est protégée." }, 403);
+      const { data: store, error: storeError } = await admin.from("stores").select("id,owner_id,name").eq("id", storeId).maybeSingle();
+      if (storeError) throw storeError;
+      if (!store || store.owner_id === MAIN_ADMIN_ID) return json({ error: "Boutique introuvable ou protégée." }, 404);
+      const { data: ownerData, error: ownerError } = await admin.auth.admin.getUserById(store.owner_id);
+      if (ownerError) throw ownerError;
+      if (mode === "activate" && (ownerData?.user?.app_metadata?.dst_service_suspended === true || (ownerData?.user?.banned_until && new Date(ownerData.user.banned_until).getTime() > Date.now()))) {
+        return json({ error: "Ce vendeur est suspendu. Rétablissez d’abord son accès avant d’activer son abonnement." }, 409);
+      }
+      const { data: latest, error: subError } = await admin.from("subscriptions").select("id,status")
+        .eq("store_id", storeId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (subError) throw subError;
+      const now = new Date();
+      const nowIso = now.toISOString();
+      if (mode === "activate") {
+        const end = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+        const subscriptionDates = {
+          status: "active", start_date: nowIso.slice(0, 10),
+          end_date: end.toISOString().slice(0, 10), expires_at: end.toISOString(),
+          updated_at: nowIso, };
+        if (latest?.id) {
+          const { error: updateSubError } = await admin.from("subscriptions")
+            .update(subscriptionDates).eq("id", latest.id);
+          if (updateSubError) throw updateSubError;
+        } else {
+          // Compatibilité avec les boutiques anciennes créées sans dossier d'abonnement.
+          // Un dossier est créé uniquement pour cette boutique, avec son propriétaire.
+          const { error: insertSubError } = await admin.from("subscriptions").insert({
+            user_id: store.owner_id, store_id: store.id,
+            amount: 3000, currency: "XOF",
+            ...subscriptionDates, created_at: nowIso,
+          });
+          if (insertSubError) throw insertSubError;
+        }
+        const { error: updateStoreError } = await admin.from("stores").update({ subscription_status: "active" }).eq("id", storeId);
+        if (updateStoreError) throw updateStoreError;
+        return json({ success: true, message: `Abonnement de « ${store.name} » activé pour 30 jours.` });
+      }
+      if (!latest?.id) return json({ error: "Aucun dossier d’abonnement n’existe pour cette boutique. Aucun changement effectué." }, 409);
+      const { error: updateSubError } = await admin.from("subscriptions").update({
+        status: "cancelled", expires_at: nowIso, end_date: nowIso.slice(0, 10), updated_at: nowIso, }).eq("id", latest.id);
+      if (updateSubError) throw updateSubError;
+      const { error: updateStoreError } = await admin.from("stores").update({ subscription_status: "pending" }).eq("id", storeId);
+      if (updateStoreError) throw updateStoreError;
+      return json({ success: true, message: `Abonnement de « ${store.name} » désactivé. Les données sont conservées.` });
+    }
+    if (action === "set_vendor_access") {
+      const userId = String(body?.user_id || "").trim();
+      const mode = String(body?.mode || "");
+      if (!userId || !["suspend", "restore"].includes(mode)) return json({ error: "Action d’accès invalide." }, 400);
+      if (userId === MAIN_ADMIN_ID) return json({ error: "Le compte administrateur principal est protégé." }, 403);
+      const { data: targetData, error: targetError } = await admin.auth.admin.getUserById(userId);
+      if (targetError) throw targetError;
+      const target = targetData?.user;
+      if (!target) return json({ error: "Compte vendeur introuvable." }, 404);
+      if (target.app_metadata?.dst_service_admin === true) return json({ error: "Un compte administrateur ne peut pas être suspendu depuis cette commande." }, 403);
+      const { data: stores, error: storesError } = await admin.from("stores").select("id,name,owner_id").eq("owner_id", userId);
+      if (storesError) throw storesError;
+      const sellerStores = (stores || []).filter((store: any) => store.id !== "93251e9a-7ae6-404e-9edd-45bf4b20df84");
+      if (!sellerStores.length) return json({ error: "Aucune boutique vendeur trouvée pour ce compte." }, 404);
+      if (mode === "suspend") {
+        const metadata = { ...(target.app_metadata || {}), dst_service_suspended: true, dst_service_suspended_at: new Date().toISOString() };
+        const { error: banError } = await admin.auth.admin.updateUserById(userId, { ban_duration: "876000h", app_metadata: metadata });
+        if (banError) throw banError;
+        const { error: updateError } = await admin.from("stores").update({ subscription_status: "suspended" }).in("id", sellerStores.map((store: any) => store.id));
+        if (updateError) throw updateError;
+        return json({ success: true, message: "Accès vendeur suspendu. Boutique, produits, commandes et historique sont conservés." });
+      }
+      const metadata = { ...(target.app_metadata || {}), dst_service_suspended: false };
+      const { error: unbanError } = await admin.auth.admin.updateUserById(userId, { ban_duration: "none", app_metadata: metadata });
+      if (unbanError) throw unbanError;
+      const ids = sellerStores.map((store: any) => store.id);
+      const { data: subs, error: subsError } = await admin.from("subscriptions")
+        .select("store_id,status,expires_at,end_date,created_at").in("store_id", ids).order("created_at", { ascending: false });
+      if (subsError) throw subsError;
+      const latest = new Map<string, any>();
+      for (const sub of subs || []) if (sub.store_id && !latest.has(sub.store_id)) latest.set(sub.store_id, sub);
+      for (const store of sellerStores) {
+        const sub = latest.get(store.id);
+        const expiryValue = sub?.expires_at || sub?.end_date || null;
+        const expiryTime = expiryValue ? new Date(expiryValue).getTime() : null;
+        const active = sub?.status === "active" && (expiryTime === null || (Number.isFinite(expiryTime) && expiryTime > Date.now()));
+        const { error } = await admin.from("stores").update({ subscription_status: active ? "active" : "pending" }).eq("id", store.id);
+        if (error) throw error;
+      }
+      return json({ success: true, message: "Accès vendeur rétabli. Le statut de chaque boutique a été recalculé selon son abonnement." });
+    }
+    if (action === "send_announcement") {
+      const title = String(body?.title || "").trim();
+      const message = String(body?.message || "").trim();
+      const target = String(body?.target || "all");
+      const mediaUrl = String(body?.media_url || "").trim();
+      const mediaType = String(body?.media_type || "").trim();
+      const linkUrl = String(body?.link_url || "").trim();
+      if (!title || title.length > 120 || !message || message.length > 3000) return json({ error: "Titre ou message invalide." }, 400);
+      if (mediaUrl && (!/^https:\/\//i.test(mediaUrl) || !["image", "video"].includes(mediaType))) return json({ error: "Média invalide." }, 400);
+      if (linkUrl && !/^https:\/\//i.test(linkUrl)) return json({ error: "Le lien doit utiliser HTTPS." }, 400);
+      const { data: stores, error: storesError } = await admin.from("stores").select("id,owner_id,name");
+      if (storesError) throw storesError;
+      const recipients = new Map<string, string>();
+      for (const store of stores || []) {
+        if (store.owner_id && store.owner_id !== MAIN_ADMIN_ID && (target === "all" || store.id === target)) recipients.set(store.owner_id, store.name || "Boutique");
+      }
+      if (target !== "all" && !((stores || []).some((store: any) => store.id === target))) return json({ error: "Boutique destinataire introuvable." }, 404);
+      if (!recipients.size) return json({ error: "Aucun boutiquier destinataire trouvé." }, 404);
+      let fullMessage = message;
+      if (mediaUrl) fullMessage += `\n[MEDIA_${mediaType.toUpperCase()}]${mediaUrl}`;
+      if (linkUrl) fullMessage += `\n[LINK]${linkUrl}`;
+      const rows = [...recipients.keys()].map((userId) => ({ user_id: userId, event_type: "platform_announcement", title, message: fullMessage }));
+      const { error: insertError } = await admin.from("notifications").insert(rows);
+      if (insertError) throw insertError;
+      return json({ success: true, recipients: rows.length, message: `Nouveauté envoyée à ${rows.length} boutiquier(s).` });
+    }
+    if (action === "announcement_history") {
+      const { data, error } = await admin.from("notifications")
+        .select("id,title,message,created_at,read_at,user_id")
+        .eq("event_type", "platform_announcement")
+        .order("created_at", { ascending: false }).limit(300);
+      if (error) throw error;
+      const grouped = new Map<string, any>();
+      for (const row of data || []) {
+        const key = `${row.title || ""}::${row.created_at || ""}::${row.message || ""}`;
+        const current = grouped.get(key) || { title: row.title, message: String(row.message || "").replace(/\n\[(?:MEDIA_IMAGE|MEDIA_VIDEO|LINK)\]https?:\/\/[^\s]+/g, ""), created_at: row.created_at, recipient_count: 0, read_count: 0 };
+        current.recipient_count++;
+        if (row.read_at) current.read_count++;
+        grouped.set(key, current);
+      }
+      return json({ announcements: [...grouped.values()].slice(0, 30) });
+    }
+    if (action === "list_orders") {
+      const { data: orders, error: ordersError } = await admin
+        .from("store_orders")
+        .select("id,store_id,customer_name,customer_phone,customer_note,total_amount,status,created_at,store_order_items(id,product_name,quantity,unit_price,line_total)")
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (ordersError) throw ordersError;
+      const storeIds = [...new Set((orders || []).map((order: any) => order.store_id).filter(Boolean))];
+      let storeNames = new Map<string, string>();
+      if (storeIds.length) {
+        const { data: stores, error: storesError } = await admin.from("stores").select("id,name").in("id", storeIds);
+        if (storesError) throw storesError;
+        storeNames = new Map<string, string>((stores || []).map((store: any) => [store.id, store.name] as [string, string]));
+      }
+      return json({ orders: (orders || []).map((order: any) => ({ ...order, store_name: storeNames.get(order.store_id) || "Boutique inconnue" })) });
+    }
+    if (action === "list_admins") {
+      if (!isMainAdmin) return json({ error: "Seul l’administrateur principal peut consulter la gestion des accès." }, 403);
+      const admins: any[] = [{ id: MAIN_ADMIN_ID, email: caller.email || "", is_main: true }];
+      const { data: usersPage, error: usersError } =
+        await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      if (usersError) throw usersError;
+      for (const item of usersPage?.users || []) {
+        if (item.id !== MAIN_ADMIN_ID && item.app_metadata?.dst_service_admin === true) {
+          admins.push({ id: item.id, email: item.email || "", is_main: false });
+        }
+      }
+      return json({ admins });
+    }
+    if (action === "add_admin") {
+      if (!isMainAdmin) return json({ error: "Seul l’administrateur principal peut ajouter un administrateur." }, 403);
+      const email = String(body?.email || "").trim().toLowerCase();
+      if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return json({ error: "Saisissez une adresse e-mail valide." }, 400);
+      }
+      const { data: usersPage, error: usersError } =
+        await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      if (usersError) throw usersError;
+      const target = (usersPage?.users || []).find( (item: any) => String(item.email || "").toLowerCase() === email
+      ) || null;
+      if (!target) return json({ error: "Aucun compte inscrit ne correspond à cette adresse. Demandez d’abord à cette personne de créer son compte DST Service." }, 404);
+      if (target.id === MAIN_ADMIN_ID) return json({ error: "Ce compte est déjà l’administrateur principal." }, 409);
+      if (target.app_metadata?.dst_service_admin === true) return json({ error: "Ce compte est déjà administrateur." }, 409);
+      const metadata = { ...(target.app_metadata || {}), dst_service_admin: true };
+      const { error } = await admin.auth.admin.updateUserById(target.id, { app_metadata: metadata });
+      if (error) throw error;
+      return json({ success: true, message: `${email} est maintenant administrateur secondaire. La personne doit se déconnecter puis se reconnecter.` });
+    }
+    if (action === "remove_admin") {
+      if (!isMainAdmin) return json({ error: "Seul l’administrateur principal peut retirer un administrateur." }, 403);
+      const userId = String(body?.user_id || "").trim();
+      if (!userId || userId === MAIN_ADMIN_ID) return json({ error: "Administrateur principal protégé." }, 400);
+      const { data, error: getError } = await admin.auth.admin.getUserById(userId);
+      if (getError) throw getError;
+      const target = data?.user;
+      if (!target) return json({ error: "Compte utilisateur introuvable." }, 404);
+      if (target.app_metadata?.dst_service_admin !== true) return json({ error: "Ce compte n’est pas administrateur secondaire." }, 409);
+      const metadata = { ...(target.app_metadata || {}), dst_service_admin: false };
+      const { error } = await admin.auth.admin.updateUserById(userId, { app_metadata: metadata });
+      if (error) throw error;
+      return json({ success: true, message: "Les droits administrateur ont été retirés. La personne devra renouveler sa session." });
+    }
+    return json({ error: "Action inconnue." }, 400);
+  } catch (error) {
+    console.error("admin-dashboard:", error);
+    return json({ error: error?.message || "Erreur interne du tableau de bord." }, 500);
+  }
+});
